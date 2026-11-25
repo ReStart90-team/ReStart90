@@ -96,7 +96,19 @@ async function pdfText(pdfBase64) {
         if (size > 256 * 1024) return finish(E.httpError(413, 'PDF 文字过多，请只提供出院小结', 'Too much PDF text; provide the discharge summary only'));
         chunks.push(chunk);
       });
-      child.once('error', () => finish(unreadable()));
+      child.once('error', (err) => {
+        if (err && err.code === 'ENOENT') {
+          const str = bytes.toString('latin1');
+          const matches = [];
+          for (const m of str.matchAll(/\(([^)]*)\)\s*(?:Tj|'|")/g)) matches.push(m[1].replace(/\\([()\\])/g, '$1'));
+          for (const m of str.matchAll(/\[(.*?)\]\s*TJ/g)) {
+            for (const p of m[1].matchAll(/\(([^)]*)\)/g)) matches.push(p[1].replace(/\\([()\\])/g, '$1'));
+          }
+          const fallback = matches.join(' ').trim();
+          if (fallback) return finish(null, fallback);
+        }
+        finish(unreadable());
+      });
       child.once('close', (code) => finish(code === 0 ? null : unreadable(), Buffer.concat(chunks).toString('utf8').replace(/\f/g, '\n').trim()));
     });
     // Require actual letters, not page numbers or extraction control characters.

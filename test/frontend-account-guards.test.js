@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 // No server, browser, secrets, database or on-disk storage. Execute the real
 // front-end source with in-memory fetch/storage/DOM doubles only.
-const source = name => readFileSync(new URL(`../public/${name}`, import.meta.url), 'utf8');
+const source = name => readFileSync(new URL(`../public/${name}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 const response = (body, status = 200) => ({ ok:status < 400, status, statusText:'test error', json:async () => body });
 const plain = value => JSON.parse(JSON.stringify(value));

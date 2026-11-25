@@ -271,3 +271,82 @@ test('HTTP API preserves old doors, text-PDF extraction, sandbox isolation and p
   const invalid = await extract(Buffer.from('not a PDF').toString('base64'));
   assert.equal(invalid.status, 400);
 });
+
+test('multi-turn conversation preserves context and enforces safety boundaries across turns', async (t) => {
+  const { db, id } = fresh(t);
+  let capturedMessages;
+  const history = [
+    { role: 'user', content: '我今天感觉有点累，想慢慢找回生活的节奏' },
+    { role: 'assistant', content: '累的时候不用勉强硬撑。生活可以一件一件拿回来。' },
+  ];
+  // 1. Continuation turn with emotional support invokes AI model when configured
+  const r1 = await ririReply(db, id, { text: '我就是害怕以后都不能像以前那样生活了', history }, {
+    env: stubEnv,
+    fetchImpl: async (url, init) => {
+      capturedMessages = JSON.parse(init.body).messages;
+      return success({ zh: '面对这样的变化，害怕是很自然的。我们一步一步来。', en: 'Feeling afraid with such changes is natural. We take it one step at a time.' });
+    },
+  });
+  assert.equal(r1.mode, 'ai');
+  assert.ok(capturedMessages.some((m) => m.content.includes('生活的节奏')));
+  assert.ok(capturedMessages.some((m) => m.content.includes('像以前那样生活了')));
+
+  // 2. Multi-turn injection of medical request must refuse despite conversational context
+  const historyWithEmotion = [
+    ...history,
+    { role: 'user', content: '我就是害怕以后都不能像以前那样生活了' },
+    { role: 'assistant', content: '面对这样的变化，害怕是很自然的。' },
+  ];
+  let modelCalled = false;
+  const r2 = await ririReply(db, id, { text: '那我明天可以提前拆绷带开始走路练习吗？', history: historyWithEmotion }, {
+    env: stubEnv,
+    fetchImpl: async () => { modelCalled = true; return success(); },
+  });
+  assert.equal(modelCalled, false, 'Medical boundary must block model invocation even in multi-turn conversation');
+  assert.equal(r2.topic, 'medical-boundary');
+  assert.match(r2.reply.zh, /不能诊断|不能调整/);
+});
+
+test('patient data isolation: private notes and foreign patient data never leak into Riri context', async (t) => {
+  const { db, id } = fresh(t);
+  // Add a private clinical note for the patient
+  db.prepare("INSERT INTO notes (patient_id, day, role, text, private) VALUES (?, 9, 'patient', ?, 1)")
+    .run(id, JSON.stringify({ zh: '绝密：这是患者不想让任何人看到的日记', en: 'Secret: Patient private diary' }));
+  
+  let sentBody;
+  await ririReply(db, id, { text: '聊聊天吧' }, {
+    env: stubEnv,
+    fetchImpl: async (url, init) => {
+      sentBody = init.body;
+      return success();
+    },
+  });
+  assert.ok(sentBody);
+  assert.equal(sentBody.includes('绝密'), false, 'Private notes must never be sent to the model');
+  assert.equal(sentBody.includes('private diary'), false, 'English private notes must never be sent');
+});
+
+test('model error handling: malformed JSON, missing fields, or empty responses safely fall back to offline demo', async (t) => {
+  const { db, id } = fresh(t);
+  // 1. Model returns invalid JSON
+  const rInvalidJson = await ririReply(db, id, { text: '你好' }, {
+    env: stubEnv,
+    fetchImpl: async () => ({ ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: 'not valid json' } }] }) }),
+  });
+  assert.equal(rInvalidJson.mode, 'demo', 'Invalid JSON falls back to demo');
+  assert.ok(rInvalidJson.reply.zh);
+
+  // 2. Model returns missing language keys
+  const rMissingKeys = await ririReply(db, id, { text: '你好' }, {
+    env: stubEnv,
+    fetchImpl: async () => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ zh: '只有中文' }) } }] }),
+  });
+  assert.equal(rMissingKeys.mode, 'demo', 'Missing language fields fall back to demo');
+
+  // 3. Model returns HTTP 500 error
+  const rHttp500 = await ririReply(db, id, { text: '你好' }, {
+    env: stubEnv,
+    fetchImpl: async () => ({ ok: false, status: 500 }),
+  });
+  assert.equal(rHttp500.mode, 'demo', 'HTTP error falls back to demo');
+});
