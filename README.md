@@ -102,6 +102,12 @@ test/              Rules-engine tests
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch and pull-request workflow and for where each kind of content lives.
 
+## AI disclosure
+
+AI tools were used to build this project and to power parts of the demo:
+- Runtime: discharge extraction, red-flag parsing and the listening reply call Claude (claude-opus-5-5 by default); Riri's free-chat route can use DeepSeek (MODEL_PROVIDER=deepseek). All safety rules — red-flag escalation, upgrade gates — are deterministic code, not model decisions. All demo patient data is synthetic.
+- Build: the website backend was edited with Claude Code; the promo video was made with Manus, Seedream and Seedance.
+
 ## License
 
 [MIT](LICENSE)
