@@ -29,3 +29,5 @@ Open `http://localhost:3090`.
 ## Safety boundary
 
 ReStart90 is a rehabilitation-support prototype, not a diagnostic or treatment system. It does not change medical orders. Red flags bypass the model and are handled by fixed escalation rules. All demo patient data is synthetic.
+
+AI disclosure: see README.md — runtime AI is Claude (default) / DeepSeek (optional); safety rules are deterministic code; all demo data is synthetic.
